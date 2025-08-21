@@ -1,0 +1,362 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>時間単価・コスト可視化ツール</title>
+  <style>
+    :root{
+      /* カラートーン（ご提示画像に近い寒色系） */
+      --bg:#f5f8fb;            /* 背景の薄いブルーグレー */
+      --card:#ffffff;          /* カード背景 */
+      --ink:#1f2937;           /* 文字（ほぼ黒） */
+      --muted:#6b7280;         /* 補助文字 */
+      --accent:#3aa2c8;        /* 主要アクセント（青みのあるシアン）*/
+      --accent-strong:#2384a8; /* 濃いアクセント */
+      --line:#e7eef3;          /* 罫線 */
+      --ok:#1f9d55;            /* 良い数値 */
+      --warn:#b45309;          /* 注意 */
+    }
+    *{box-sizing:border-box}
+    html,body{height:100%;}
+    body{
+      margin:0; font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Hiragino Kaku Gothic ProN", "Noto Sans JP", "Yu Gothic", "Meiryo", Arial, sans-serif;
+      color:var(--ink); background:var(--bg);
+    }
+    .container{max-width:1100px; margin:24px auto; padding:0 16px;}
+    header{display:flex; gap:12px; align-items:center; margin-bottom:16px;}
+    .badge{background:linear-gradient(180deg,var(--accent),var(--accent-strong)); color:#fff; padding:6px 10px; border-radius:999px; font-size:12px;}
+    h1{font-size:20px; margin:0; font-weight:700; letter-spacing:0.4px;}
+
+    .grid{display:grid; grid-template-columns:1fr; gap:16px;}
+    @media (min-width:900px){ .grid{grid-template-columns: 1.1fr 0.9fr;} }
+
+    .card{background:var(--card); border:1px solid var(--line); border-radius:14px; box-shadow:0 2px 10px rgba(0,0,0,.04);}
+    .section{padding:16px 16px 6px 16px; border-bottom:1px solid var(--line);}
+    .section:last-child{border-bottom:none; padding-bottom:16px;}
+    .section h2{margin:0 0 10px 0; font-size:16px;}
+    .help{font-size:12px; color:var(--muted);}
+
+    .row{display:grid; grid-template-columns: 160px 1fr; gap:12px; align-items:center; padding:10px 0;}
+    .row + .row{border-top:1px dashed var(--line);}    
+    .label{color:var(--muted); font-size:13px;}
+
+    input[type="text"], input[type="number"], select{
+      width:100%; padding:10px 12px; font-size:14px; border-radius:10px;
+      border:1px solid var(--line); background:#f9fbfd; outline:none; transition:border .15s, box-shadow .15s, background .15s;
+    }
+    input[type="text"]:focus, input[type="number"]:focus, select:focus{
+      border-color:var(--accent); box-shadow:0 0 0 3px rgba(58,162,200,.18); background:#fff;
+    }
+
+    .seg{display:flex; gap:8px;}
+    .seg button{flex:1; border:1px solid var(--line); background:#f3f7fb; color:var(--ink); padding:8px 10px; border-radius:10px; cursor:pointer; font-weight:600;}
+    .seg button.active{background:linear-gradient(180deg,var(--accent),var(--accent-strong)); color:#fff; border-color:transparent;}
+
+    .chips{display:flex; flex-wrap:wrap; gap:8px;}
+    .chip{border:1px solid var(--line); background:#f1f7fb; border-radius:999px; padding:6px 10px; font-size:12px; cursor:pointer;}
+
+    .result{
+      display:grid; grid-template-columns:1fr; gap:12px; padding:16px;
+    }
+    .tile{border:1px solid var(--line); border-radius:12px; padding:14px; background:linear-gradient(180deg,#ffffff 0%, #f7fbfe 100%);}    
+    .tile h3{margin:0 0 6px 0; font-size:14px; color:var(--muted);}    
+    .main-figure{font-size:28px; font-weight:800; letter-spacing:.4px;}
+    .sub{font-size:13px; color:var(--muted);}    
+
+    .btn{display:inline-flex; gap:8px; align-items:center; padding:10px 14px; background:linear-gradient(180deg,var(--accent),var(--accent-strong)); border:none; color:#fff; border-radius:12px; cursor:pointer; font-weight:700;}
+    .btn.secondary{background:#eef5f9; color:var(--accent-strong); border:1px solid var(--line);} 
+
+    .footer{font-size:12px; color:var(--muted); padding:8px 16px 16px;}
+    .grid-2{display:grid; grid-template-columns:1fr 1fr; gap:10px;}
+
+    .kpi{display:flex; align-items:baseline; justify-content:space-between; border-top:1px dashed var(--line); padding-top:8px; margin-top:8px;}
+    .kpi b{font-size:16px;}
+
+    .hr{height:1px; background:var(--line); margin:10px 0;}
+
+    .note{font-size:12px; color:var(--muted);}  
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <span class="badge">人件費の見える化</span>
+      <h1>時間単価・コスト可視化ツール</h1>
+    </header>
+
+    <div class="grid">
+      <!-- 左：入力 -->
+      <div class="card">
+        <div class="section">
+          <h2>1) 入力</h2>
+          <div class="row">
+            <div class="label">給与の単位</div>
+            <div class="seg" role="tablist" aria-label="給与の単位">
+              <button id="btnMonthly" class="active" aria-selected="true">月給ベース</button>
+              <button id="btnYearly" aria-selected="false">年収ベース</button>
+            </div>
+          </div>
+          <div class="row">
+            <div class="label"><span id="salaryLabel">月給（税引前）</span></div>
+            <input id="salary" type="text" inputmode="numeric" placeholder="例：300,000" value="300,000" />
+          </div>
+          <div class="row">
+            <div class="label">上乗せ率（事業主負担・オーバーヘッド）</div>
+            <div class="grid-2">
+              <input id="overhead" type="number" min="0" step="0.1" value="0" />
+              <div class="help">例：社会保険事業主負担・賞与・交通費等を含めたい場合に%で指定（任意）</div>
+            </div>
+          </div>
+        </div>
+
+        <div class="section" id="monthlyBlock">
+          <h2>2) 稼働時間（<span style="color:var(--accent-strong)">月給ベース</span>）</h2>
+          <div class="row">
+            <div class="label">月の稼働日数</div>
+            <input id="mDays" type="number" min="1" step="1" value="20" />
+          </div>
+          <div class="row">
+            <div class="label">1日の労働時間</div>
+            <input id="mHoursPerDay" type="number" min="0.1" step="0.25" value="8" />
+          </div>
+          <div class="row">
+            <div class="label">月の稼働時間</div>
+            <input id="mHours" type="number" min="1" step="1" value="160" />
+          </div>
+          <div class="help">※ 上の2項目を変更すると自動で「月の稼働時間」を再計算します（手入力も可）。</div>
+        </div>
+
+        <div class="section" id="yearlyBlock" style="display:none">
+          <h2>2) 稼働時間（<span style="color:var(--accent-strong)">年収ベース</span>）</h2>
+          <div class="row">
+            <div class="label">年間の稼働日数</div>
+            <input id="yDays" type="number" min="1" step="1" value="240" />
+          </div>
+          <div class="row">
+            <div class="label">1日の労働時間</div>
+            <input id="yHoursPerDay" type="number" min="0.1" step="0.25" value="8" />
+          </div>
+          <div class="row">
+            <div class="label">年間の稼働時間</div>
+            <input id="yHours" type="number" min="1" step="1" value="1920" />
+          </div>
+          <div class="help">※ 上の2項目を変更すると自動で「年間の稼働時間」を再計算します（手入力も可）。</div>
+        </div>
+
+        <div class="section">
+          <h2>3) 時間コストの試算</h2>
+          <div class="row">
+            <div class="label">入力時間（h）</div>
+            <input id="useHours" type="number" min="0" step="0.25" value="1.0" />
+          </div>
+          <div class="chips" id="quickChips" aria-label="クイック入力">
+            <span class="chip" data-h="0.25">15分</span>
+            <span class="chip" data-h="0.5">30分</span>
+            <span class="chip" data-h="1">1時間</span>
+            <span class="chip" data-h="2">2時間</span>
+            <span class="chip" data-h="3">3時間</span>
+          </div>
+          <div class="row" style="margin-top:10px;">
+            <div class="label">端数処理</div>
+            <select id="rounding">
+              <option value="1">1円単位</option>
+              <option value="10">10円未満四捨五入</option>
+              <option value="100">100円未満四捨五入</option>
+            </select>
+          </div>
+        </div>
+      </div>
+
+      <!-- 右：結果 -->
+      <div class="card">
+        <div class="section">
+          <h2>結果</h2>
+          <div class="result">
+            <div class="tile">
+              <h3>時間単価（税込/ベース×上乗せ率）</h3>
+              <div class="main-figure" id="hourly">–</div>
+              <div class="sub">1分あたり：<b id="perMin">–</b></div>
+            </div>
+
+            <div class="tile">
+              <h3>入力時間のコスト</h3>
+              <div class="main-figure" id="cost">–</div>
+              <div class="kpi"><span class="sub">15分</span> <b id="c15">–</b></div>
+              <div class="kpi"><span class="sub">30分</span> <b id="c30">–</b></div>
+              <div class="kpi"><span class="sub">1時間</span> <b id="c60">–</b></div>
+            </div>
+
+            <div class="tile">
+              <h3>前提（現在の設定）</h3>
+              <div class="grid-2">
+                <div>
+                  <div class="sub">給与ベース</div>
+                  <div id="baseKind" style="font-weight:700">月給</div>
+                </div>
+                <div>
+                  <div class="sub">上乗せ率</div>
+                  <div id="vhOverhead" style="font-weight:700">0%</div>
+                </div>
+              </div>
+              <div class="hr"></div>
+              <div class="grid-2">
+                <div>
+                  <div class="sub">対象給与</div>
+                  <div id="vhSalary" style="font-weight:700">–</div>
+                </div>
+                <div>
+                  <div class="sub">稼働時間（基準）</div>
+                  <div id="vhWorkH" style="font-weight:700">–</div>
+                </div>
+              </div>
+            </div>
+
+            <div>
+              <button id="copyBtn" class="btn" title="結果をクリップボードにコピー">コピー</button>
+              <button id="resetBtn" class="btn secondary">リセット</button>
+            </div>
+          </div>
+        </div>
+        <div class="footer">
+          <div class="note">※ このツールは、<b>単純な換算法</b>（時間単価＝給与÷稼働時間）に基づきます。労基法上の一般的な所定労働時間の目安（1日8時間・週40時間）に合わせ、初期値を 8h×20日/月・8h×240日/年としてあります。必要に応じて就業規則や就労実態に合わせて調整してください。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+<script>
+(function(){
+  const el = (id)=>document.getElementById(id);
+  const fmtJPY = (n)=> new Intl.NumberFormat('ja-JP',{style:'currency', currency:'JPY', maximumFractionDigits:0}).format(n);
+  const fmtPct = (n)=> (Number(n)||0).toFixed(1).replace(/\.0$/,'') + '%';
+
+  const state = {
+    mode:'monthly', // 'monthly' | 'yearly'
+    salary: 300000,
+    overhead: 0,
+    mDays: 20, mHoursPerDay: 8, mHours:160,
+    yDays: 240, yHoursPerDay:8, yHours:1920,
+    useHours: 1,
+    rounding: 1,
+  };
+
+  // helpers
+  function parseMoney(text){
+    if(typeof text === 'number') return text;
+    if(!text) return 0;
+    // allow 300,000 or 300000 or 300000.5
+    const cleaned = String(text).replace(/[^0-9.]/g,'');
+    return Number(cleaned || 0);
+  }
+  function roundBy(val, unit){
+    unit = Number(unit)||1; return Math.round(val / unit) * unit;
+  }
+  function monthlyHours(){ return Number(state.mHours)||0; }
+  function yearlyHours(){ return Number(state.yHours)||0; }
+  function baseSalary(){ return Number(state.salary)||0; }
+  function loadedSalary(){ return baseSalary() * (1 + (Number(state.overhead)||0)/100); }
+  function hourly(){
+    const denom = state.mode==='monthly' ? monthlyHours() : yearlyHours();
+    const rate = denom>0 ? loadedSalary() / denom : 0; 
+    return roundBy(rate, Number(state.rounding)||1);
+  }
+
+  function costFor(hours){ return roundBy(hourly() * (Number(hours)||0), Number(state.rounding)||1); }
+
+  function updateView(){
+    // labels
+    el('salaryLabel').textContent = state.mode==='monthly' ? '月給（税引前）' : '年収（税引前）';
+    el('baseKind').textContent = state.mode==='monthly' ? '月給' : '年収';
+    el('vhOverhead').textContent = fmtPct(state.overhead);
+
+    // salary & work hours
+    el('vhSalary').textContent = fmtJPY(baseSalary());
+    const wh = state.mode==='monthly' ? monthlyHours() : yearlyHours();
+    el('vhWorkH').textContent = (wh || 0).toLocaleString('ja-JP') + ' 時間/' + (state.mode==='monthly' ? '月' : '年');
+
+    // results
+    const h = hourly();
+    el('hourly').textContent = fmtJPY(h) + ' / 時間';
+    el('perMin').textContent = fmtJPY(Math.round(h/60));
+
+    const useH = Number(state.useHours)||0;
+    el('cost').textContent = fmtJPY(costFor(useH));
+    el('c15').textContent = fmtJPY(costFor(0.25));
+    el('c30').textContent = fmtJPY(costFor(0.5));
+    el('c60').textContent = fmtJPY(costFor(1));
+
+    // blocks visible
+    el('monthlyBlock').style.display = state.mode==='monthly' ? '' : 'none';
+    el('yearlyBlock').style.display = state.mode==='yearly' ? '' : 'none';
+
+    // seg active
+    el('btnMonthly').classList.toggle('active', state.mode==='monthly');
+    el('btnYearly').classList.toggle('active', state.mode==='yearly');
+  }
+
+  // wire events
+  el('btnMonthly').addEventListener('click', ()=>{ state.mode='monthly'; updateView(); save(); });
+  el('btnYearly').addEventListener('click', ()=>{ state.mode='yearly'; updateView(); save(); });
+
+  el('salary').addEventListener('input', (e)=>{ state.salary = parseMoney(e.target.value); updateView(); save(); });
+  el('overhead').addEventListener('input', (e)=>{ state.overhead = Number(e.target.value)||0; updateView(); save(); });
+  el('useHours').addEventListener('input', (e)=>{ state.useHours = Number(e.target.value)||0; updateView(); save(); });
+  el('rounding').addEventListener('change', (e)=>{ state.rounding = Number(e.target.value)||1; updateView(); save(); });
+
+  // monthly block sync
+  el('mDays').addEventListener('input', e=>{ state.mDays = Number(e.target.value)||0; state.mHours = (Number(state.mDays)||0) * (Number(state.mHoursPerDay)||0); el('mHours').value = state.mHours; updateView(); save(); });
+  el('mHoursPerDay').addEventListener('input', e=>{ state.mHoursPerDay = Number(e.target.value)||0; state.mHours = (Number(state.mDays)||0) * (Number(state.mHoursPerDay)||0); el('mHours').value = state.mHours; updateView(); save(); });
+  el('mHours').addEventListener('input', e=>{ state.mHours = Number(e.target.value)||0; updateView(); save(); });
+
+  // yearly block sync
+  el('yDays').addEventListener('input', e=>{ state.yDays = Number(e.target.value)||0; state.yHours = (Number(state.yDays)||0) * (Number(state.yHoursPerDay)||0); el('yHours').value = state.yHours; updateView(); save(); });
+  el('yHoursPerDay').addEventListener('input', e=>{ state.yHoursPerDay = Number(e.target.value)||0; state.yHours = (Number(state.yDays)||0) * (Number(state.yHoursPerDay)||0); el('yHours').value = state.yHours; updateView(); save(); });
+  el('yHours').addEventListener('input', e=>{ state.yHours = Number(e.target.value)||0; updateView(); save(); });
+
+  // chips
+  document.getElementById('quickChips').addEventListener('click', (e)=>{
+    const t = e.target.closest('.chip'); if(!t) return; const v = Number(t.dataset.h)||0; el('useHours').value = v; state.useHours = v; updateView(); save();
+  });
+
+  // copy & reset
+  el('copyBtn').addEventListener('click', ()=>{
+    const txt = [
+      `【時間単価・コスト可視化】`,
+      `給与ベース：${state.mode==='monthly' ? '月給' : '年収'}`,
+      `対象給与：${fmtJPY(baseSalary())}`,
+      `上乗せ率：${fmtPct(state.overhead)}`,
+      `稼働時間：${(state.mode==='monthly'? monthlyHours(): yearlyHours()).toLocaleString('ja-JP')} 時間/${state.mode==='monthly'?'月':'年'}`,
+      `時間単価：${fmtJPY(hourly())} /h`,
+      `1分あたり：${fmtJPY(Math.round(hourly()/60))}`,
+      `15分：${fmtJPY(costFor(0.25))} ／ 30分：${fmtJPY(costFor(0.5))} ／ 1時間：${fmtJPY(costFor(1))}`,
+    ].join('\n');
+    navigator.clipboard.writeText(txt).then(()=>{
+      const old = el('copyBtn').textContent; el('copyBtn').textContent = 'コピーしました'; setTimeout(()=>{ el('copyBtn').textContent = old; }, 1500);
+    });
+  });
+  el('resetBtn').addEventListener('click', ()=>{
+    Object.assign(state,{mode:'monthly', salary:300000, overhead:0, mDays:20, mHoursPerDay:8, mHours:160, yDays:240, yHoursPerDay:8, yHours:1920, useHours:1, rounding:1});
+    // reset inputs
+    el('salary').value = '300,000'; el('overhead').value = '0'; el('mDays').value = '20'; el('mHoursPerDay').value='8'; el('mHours').value='160'; el('yDays').value='240'; el('yHoursPerDay').value='8'; el('yHours').value='1920'; el('useHours').value='1.0'; el('rounding').value='1';
+    updateView(); save();
+  });
+
+  // persist
+  const KEY='rate_tool_v1';
+  function save(){ try{ localStorage.setItem(KEY, JSON.stringify(state)); }catch(e){} }
+  function load(){ try{ const s = JSON.parse(localStorage.getItem(KEY)||'null'); if(s){ Object.assign(state,s); } }catch(e){} }
+
+  // init
+  load();
+  // hydrate inputs from state
+  el('salary').value = (state.salary||0).toLocaleString('ja-JP');
+  el('overhead').value = state.overhead;
+  el('mDays').value = state.mDays; el('mHoursPerDay').value=state.mHoursPerDay; el('mHours').value = state.mHours;
+  el('yDays').value = state.yDays; el('yHoursPerDay').value=state.yHoursPerDay; el('yHours').value = state.yHours;
+  el('useHours').value = state.useHours; el('rounding').value=state.rounding;
+  updateView();
+})();
+</script>
+</body>
+</html>
